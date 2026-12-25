@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#f6efec;color:#2f1c16;font:16px/1.5 system-ui,sans-serif}
+  main{max-width:560px;margin:auto;padding:14px}
+  h1{font-size:1.4rem;text-align:center;margin:6px 0 12px}
+  input,select,button{font:inherit;width:100%;padding:11px;border:1px solid #c9ad9f;border-radius:8px;background:#fff;color:inherit}
+  button{background:#97471f;color:#fff;border:0;font-weight:700}
+  .bar{display:grid;gap:8px;margin-bottom:12px}
+  .card{background:#fff;border:1px solid #e4d3cb;border-radius:12px;padding:14px;margin-bottom:12px}
+  .card p{margin:0 0 3px;overflow-wrap:anywhere}
+  .card b{color:#7b6258;font-weight:600}
+  .states{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  label{font-size:.85rem;font-weight:700}
+  #msg{text-align:center;min-height:1.5em;margin:4px 0;font-weight:700}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>لوحة الحجوزات</h1>
+  <div id="login" class="bar">
+    <input id="pin" type="password" inputmode="numeric" placeholder="الرمز السري" aria-label="الرمز السري">
+    <button id="enter">دخول</button>
+  </div>
+  <div id="tools" class="bar" hidden>
+    <input id="search" type="search" placeholder="ابحثي بالاسم أو الهاتف أو التاريخ" aria-label="بحث">
+    <select id="filter" aria-label="تصفية"></select>
+    <button id="refresh">تحديث</button>
+  </div>
+  <p id="msg" role="status"></p>
+  <div id="list"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let pin = '', data = null;
+const say = t => $('msg').textContent = t;
+const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
+
+function load() {
+  say('جاري التحميل...');
+  google.script.run
+    .withSuccessHandler(d => {
+      data = d;
+      $('login').hidden = true;
+      $('tools').hidden = false;
+      fillFilter();
+      say('');
+      draw();
+    })
+    .withFailureHandler(e => say(e.message))
+    .getData(pin);
+}
+
+function fillFilter() {
+  const f = $('filter'), old = f.value;
+  f.replaceChildren(new Option('كل الحجوزات', ''));
+  Object.entries(data.options).forEach(([col, list]) =>
+    list.filter(v => v !== '—').forEach(v => f.add(new Option(col + ': ' + v, col + '|' + v))));
+  f.value = old;
+}
+
+function draw() {
+  const q = $('search').value.trim().toLowerCase();
+  const [col, val] = $('filter').value.split('|');
+  const rows = data.rows.filter(r =>
+    (!q || r.info.some(p => p[1].toLowerCase().includes(q))) &&
+    (!col || r.status[col] === val));
+  $('list').replaceChildren(...rows.map(card));
+  if (!rows.length) $('list').append(el('p', 'لا توجد حجوزات.'));
+}
+
+function card(row) {
+  const box = el('div');
+  box.className = 'card';
+  row.info.forEach(([name, value]) => {
+    const p = el('p');
+    p.append(el('b', name + ': '));
+    if (/^https:\/\//.test(value)) {
+      const a = el('a', 'فتح');
+      a.href = value; a.target = '_blank'; a.rel = 'noopener';
+      p.append(a);
+    } else p.append(value);
+    box.append(p);
+  });
+  const states = el('div');
+  states.className = 'states';
+  Object.entries(data.options).forEach(([name, list]) => {
+    const label = el('label', name), s = el('select');
+    list.forEach(v => s.add(new Option(v, v)));
+    s.value = row.status[name];
+    s.onchange = () => {
+      const before = row.status[name], value = s.value;
+      s.disabled = true;
+      say('جاري الحفظ...');
+      google.script.run
+        .withSuccessHandler(() => { row.status[name] = value; s.disabled = false; say('تم الحفظ ✓'); })
+        .withFailureHandler(e => { s.value = before; s.disabled = false; say(e.message); })
+        .setStatus(pin, row.id, name, value);
+    };
+    label.append(s);
+    states.append(label);
+  });
+  box.append(states);
+  return box;
+}
+
+$('enter').onclick = () => { pin = $('pin').value; load(); };
+$('pin').onkeydown = e => { if (e.key === 'Enter') $('enter').click(); };
+$('refresh').onclick = load;
+$('search').oninput = draw;
+$('filter').onchange = draw;
+</script>
+</body>
+</html>
